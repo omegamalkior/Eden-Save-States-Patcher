@@ -35,6 +35,7 @@ The build tools are Git, CMake, Ninja, Visual Studio 2022 C++ Build Tools and th
 | **F5** | Save |
 | **F7** | Load |
 | **Hold Shift** while a game starts | Skip the automatic load |
+| **Ctrl+Shift+F5** or **L3+R3** | Save and stop the game |
 
 - There is one slot per game. A new save replaces the old one.
 - Eden **saves by itself** when you stop a game or quit, and **loads that save by itself** the next time you start the game.

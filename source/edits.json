@@ -2339,13 +2339,13 @@
   {
    "path": "src/qt_common/config/uisettings.cpp",
    "sha256_before": "b63a83263864a26d02ab4f3f4479461454fd9d6c727e14bf897f467fa150d4f7",
-   "sha256_after": "a101e31209fef6a56e17e2c47a19ac390f5b4bc22efc6eb56a301edf4fbee3dc",
+   "sha256_after": "462ee4bc51ce09dbfed08ab0367e4bc3323d868205ba35242de3cf2255eb367b",
    "ops": [
     {
      "line": 55,
      "remove": 1,
      "insert": [
-      "    {\"Stop Emulation\", \"Main Window\", {\"Ctrl+Shift+F5\", \"L+Plus+Minus\", Qt::WindowShortcut, false}},"
+      "    {\"Stop Emulation\", \"Main Window\", {\"Ctrl+Shift+F5\", \"Left_Stick+Right_Stick\", Qt::WindowShortcut, false}},"
      ]
     }
    ]
@@ -2995,7 +2995,7 @@
   {
    "path": "src/yuzu/main_window.cpp",
    "sha256_before": "608a7024c05a5318647c5bc07a60b4ffae349c3e86fd29f893e5d798263f9e24",
-   "sha256_after": "5db2a230aa951768ddb563715481ff492f48bd6be7435a666823959cf154b41b",
+   "sha256_after": "60a78d35a909c4c839fa39cf5dcc933a3331a25304affccf8ecc63900c7d7e50",
    "ops": [
     {
      "line": 60,
@@ -3373,7 +3373,7 @@
      ]
     },
     {
-     "line": 2343,
+     "line": 2214,
      "remove": 0,
      "insert": [
       "    // Auto-save to the default slot before shutting down (same slot as F5/F7).",
