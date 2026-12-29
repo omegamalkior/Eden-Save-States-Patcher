@@ -23,7 +23,7 @@ inline constexpr u64 Title = 0x010093801237C000ULL;
 
 struct Record {
     u64 fingerprint{};
-    fs::file_time_type newest{fs::file_time_type::min()};
+    fs::file_time_type newest{(fs::file_time_type::min)()};
 };
 
 // Missing profiles are valid, e.g. a new game. An unreadable or offline file is

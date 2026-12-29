@@ -34,7 +34,7 @@ The build tools are Git, CMake, Ninja, Visual Studio 2022 C++ Build Tools and th
 |---|---|
 | **F5** | Save |
 | **F7** | Load |
-| **Hold Shift** while a game starts | Skip the automatic load |
+| **Hold Shift** (or controller **Minus** / **L+R**) while a game starts | Skip the automatic load |
 | **Ctrl+Shift+F5** or **L3+R3** | Save and stop the game |
 
 - There is one slot per game. A new save replaces the old one.

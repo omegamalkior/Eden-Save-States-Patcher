@@ -2388,6 +2388,7 @@ static std::function<std::string(bool&)> MakeFileWriter(const Snapshot& snap,
                 WriteVec(f, blob.data);
             }
         }
+        f.write("EDENEND1", 8);
         f.flush();
         if (!f) {
             return std::string("writing the state file failed");
@@ -2821,6 +2822,14 @@ bool SaveStateAccess::ReadCheckpoint(Core::System& system, const std::string& pa
         }
         blob.name.assign(name.begin(), name.end());
         blobs.push_back(std::move(blob));
+    }
+
+    char tail[8]{};
+    f.read(tail, sizeof(tail));
+    if (!f || std::memcmp(tail, "EDENEND1", 8) != 0 ||
+        f.peek() != std::char_traits<char>::eof()) {
+        message = "state file is incomplete";
+        return false;
     }
 
     f.close();
