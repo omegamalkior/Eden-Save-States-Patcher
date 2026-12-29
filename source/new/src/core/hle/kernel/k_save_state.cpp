@@ -339,14 +339,14 @@ bool CheckResume(Core::System& system, const std::string& path, u64 title, u64 f
     if (io_err || !progress) {
         *automatic = Check::Unavailable;
         message = "could not verify in-game save";
+    } else if (progress->fingerprint == fingerprint) {
+        return true;
     } else if (progress->newest > written) {
         *automatic = Check::NewerSave;
         message = "in-game save is newer than state";
-    } else if (progress->fingerprint != fingerprint) {
+    } else {
         *automatic = Check::ChangedSave;
         message = "in-game save or profile changed since capture";
-    } else {
-        return true;
     }
     return false;
 }

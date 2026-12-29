@@ -141,4 +141,8 @@ std::size_t RegisteredCount();
 /// Returns a short report.
 std::string LoadAll(const std::vector<Blob>& blobs);
 
+/// Application process pointer permitted to auto-save on quit/stop (prevents early-boot or
+/// bypassed-autoload exits from overwriting a preserved slot0.state).
+inline std::atomic<const void*> g_autosave_allowed_app{nullptr};
+
 } // namespace Core::SaveStateHooks

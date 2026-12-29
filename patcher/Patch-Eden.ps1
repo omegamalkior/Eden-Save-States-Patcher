@@ -456,6 +456,7 @@ function Build-Eden([string]$Work, [string]$Tree) {
     $build = "$Work\build"
     $flags = Get-CompilerFlags $Work
     $fwd = { param($p) $p -replace '\\', '/' }
+    $llvmRc = Join-Path (Split-Path -Parent $script:Tools.Clang) 'llvm-rc.exe'
     $conf = @('-S', $Tree, '-B', $build, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
         "-DCMAKE_MAKE_PROGRAM=$(& $fwd $script:Tools.Ninja)",
         "-DCMAKE_C_COMPILER=$(& $fwd $script:Tools.Clang)", "-DCMAKE_CXX_COMPILER=$(& $fwd $script:Tools.Clang)",
@@ -463,6 +464,7 @@ function Build-Eden([string]$Work, [string]$Tree) {
         "-DGLSLANGVALIDATOR=$(& $fwd $script:Tools.Glslang)",
         '-DBUILD_TESTING=OFF', '-DYUZU_TESTS=OFF', '-DYUZU_CMD=OFF', '-DYUZU_ROOM_STANDALONE=OFF',
         '-DENABLE_QT_TRANSLATION=ON', '-DUSE_DISCORD_PRESENCE=ON', '-DENABLE_UPDATE_CHECKER=OFF')
+    if (Test-Path -LiteralPath $llvmRc) { $conf += "-DCMAKE_RC_COMPILER=$(& $fwd $llvmRc)" }
     $confId = Get-Sha256Bytes ([Text.Encoding]::UTF8.GetBytes(($conf -join '|') + $script:Tools.ClangVersion))
     $mark = "$Work\configured.txt"
     $isDone = (Test-Path -LiteralPath $mark) -and (Test-Path -LiteralPath "$build\build.ninja") -and ([IO.File]::ReadAllText($mark) -eq $confId)
