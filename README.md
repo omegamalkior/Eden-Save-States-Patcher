@@ -39,6 +39,7 @@ The build tools are Git, CMake, Ninja, Visual Studio 2022 C++ Build Tools and th
 - There is one slot per game. A new save replaces the old one.
 - Eden **saves by itself** when you stop a game or quit, and **loads that save by itself** the next time you start the game.
 - Saving is refused while the game plays a video. Try again after it.
+- In *Metroid Dread*, automatic loading on start checks the active player's in-game save first and skips an older or mismatched save state (leaving **F7** available if you still want to load it).
 - In official Eden, F5 is *Stop Emulation*. In the patched one that is **Ctrl+Shift+F5**. If you ever set your own hotkeys and gave F5 or F7 to something else, change that in Eden's hotkey settings.
 - Save states are in the `savestates` folder inside your Eden folder.
 

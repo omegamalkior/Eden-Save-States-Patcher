@@ -13,6 +13,7 @@ diff headers. You need an official Eden **v0.2.1** checkout to use it.
 
 ## New files
 
+- `dread_progress.h`: read-only check of *Metroid Dread*'s active in-game save files so automatic resume on start never hides newer or changed progress.
 - `k_save_state.cpp` / `.h`: captures and restores a running game (guest memory, kernel objects,
   threads and host-side state) and reads and writes the state files.
 - `savestate_hooks.cpp` / `.h`: a small registry. Parts of the emulator that keep state outside

@@ -30,6 +30,8 @@
 #include "common/assert.h"
 #include "common/common_types.h"
 #include "common/fiber.h"
+#include "common/fs/path_util.h"
+#include "common/settings.h"
 #include "common/host_memory.h"
 #include "common/logging.h"
 #include "common/lz4_compression.h"
@@ -40,7 +42,10 @@
 #include "core/core.h"
 #include "core/cpu_manager.h"
 #include "core/device_memory.h"
+#include "core/file_sys/savedata_factory.h"
 #include "core/hardware_properties.h"
+#include "core/hle/kernel/dread_progress.h"
+#include "core/hle/service/acc/profile_manager.h"
 #include "core/hle/kernel/board/nintendo/nx/k_system_control.h"
 #include "core/hle/kernel/global_scheduler_context.h"
 #include "core/hle/kernel/k_address_arbiter.h"
@@ -299,6 +304,53 @@ bool SlotUnchanged(const std::string& path, const SlotStamp& expected) {
     return ReadSlotStamp(path, current) && expected == current;
 }
 
+// Match Eden's configured save location, account and both supported directory layouts.
+// Never create a directory or request a writable mount as part of resume. -A
+std::optional<DreadProgress::Record> ReadDreadProgress(Core::System& system) try {
+    const auto active_slot = Settings::values.current_user.GetValue();
+    const auto user = system.GetProfileManager().GetUser(active_slot);
+    const auto vfs = system.GetFilesystem();
+    if (!user || !vfs) {
+        return std::nullopt;
+    }
+    const auto root = Common::FS::GetEdenPath(Common::FS::EdenPath::SaveDir);
+    const auto dir = vfs->OpenDirectory(Common::FS::PathToUTF8String(root), FileSys::OpenMode::Read);
+    if (!dir || !root.is_absolute()) {
+        return std::nullopt;
+    }
+    const auto account = user->AsU128();
+    const auto relative = FileSys::SaveDataFactory::GetFullPath(
+        {}, dir, FileSys::SaveDataSpaceId::User, FileSys::SaveDataType::Account,
+        DreadProgress::Title, account, 0);
+    return DreadProgress::Inspect(Common::FS::ConcatPathSafe(root, relative), account);
+} catch (const std::exception&) {
+    return {};
+}
+
+bool CheckResume(Core::System& system, const std::string& path, u64 title, u64 fingerprint,
+                 SaveStateAccess::ResumeCheck* automatic, std::string& message) {
+    using Check = SaveStateAccess::ResumeCheck;
+    if (!automatic || title != DreadProgress::Title) {
+        return true;
+    }
+    std::error_code io_err{};
+    const auto written = std::filesystem::last_write_time(path, io_err);
+    const auto progress = ReadDreadProgress(system);
+    if (io_err || !progress) {
+        *automatic = Check::Unavailable;
+        message = "could not verify in-game save";
+    } else if (progress->newest > written) {
+        *automatic = Check::NewerSave;
+        message = "in-game save is newer than state";
+    } else if (progress->fingerprint != fingerprint) {
+        *automatic = Check::ChangedSave;
+        message = "in-game save or profile changed since capture";
+    } else {
+        return true;
+    }
+    return false;
+}
+
 struct SlotReceipt {
     SlotStamp published{};
     std::atomic<bool> committed{false};
@@ -351,6 +403,7 @@ struct Snapshot {
     bool needs_graphics_rebuild{};
     std::vector<Core::SaveStateHooks::Blob> blobs;
     std::string file_path;
+    u64 dread_progress{};
     std::shared_ptr<SlotReceipt> receipt;
 };
 
@@ -2244,10 +2297,12 @@ static std::function<std::string(bool&)> MakeFileWriter(const Snapshot& snap,
         if (!f) {
             return std::string("could not open the state file for writing");
         }
-        const char magic[8] = {'E', 'D', 'E', 'N', 'S', 'S', '0', '4'};
-        f.write(magic, sizeof(magic));
+        f.write(ws.program_id == DreadProgress::Title ? "EDENSS05" : "EDENSS04", 8);
         WritePod(f, ws.exe_id);
         WritePod(f, ws.program_id);
+        if (ws.program_id == DreadProgress::Title) {
+            WritePod(f, ws.dread_progress);
+        }
         WritePod(f, ws.dm_base);
         WritePod(f, static_cast<u64>(ws.mem_size));
         WritePod(f, ws.app_addr);
@@ -2445,7 +2500,19 @@ bool SaveStateAccess::SaveToFile(Core::System& system, const std::string& path,
     }
     std::string detail;
     std::function<std::string(bool&)> writer;
+    // Sample while paused, before the background writer can lag behind an in-game save.
+    u64 dread_progress{};
+    if (const auto* app = system.Kernel().ApplicationProcess();
+        app && app->GetProgramId() == DreadProgress::Title) {
+        const auto progress = ReadDreadProgress(system);
+        if (!progress) {
+            message = "Cannot verify the Dread save. Previous state preserved.";
+            return false;
+        }
+        dread_progress = progress->fingerprint;
+    }
     const auto prepare = [&](Snapshot& snap) {
+        snap.dread_progress = dread_progress;
         KProcess* const app = snap.app;
         CollectFixups(system, static_cast<void*>(std::addressof(snap)));
         snap.program_id = app->GetProgramId();
@@ -2496,7 +2563,7 @@ bool SaveStateAccess::SaveToFile(Core::System& system, const std::string& path,
 }
 
 bool SaveStateAccess::LoadFromFile(Core::System& system, const std::string& path,
-                                   std::string& message) {
+                                   std::string& message, ResumeCheck* automatic) {
     std::scoped_lock transaction{g_file_transaction};
     const s64 file_start_ms = NowMs();
     // Both paths hold g_mutex. An unsuccessful first attempt must leave the
@@ -2525,6 +2592,10 @@ bool SaveStateAccess::LoadFromFile(Core::System& system, const std::string& path
         std::scoped_lock lock{g_mutex};
         if (g_snapshot && g_snapshot->cross_ready && g_snapshot->file_path == path &&
             g_snapshot->receipt && g_snapshot->receipt->matches(path)) {
+            if (!CheckResume(system, path, g_snapshot->program_id, g_snapshot->dread_progress,
+                             automatic, message)) {
+                return false;
+            }
             return restore(true, 0);
         }
     }
@@ -2538,7 +2609,7 @@ bool SaveStateAccess::LoadFromFile(Core::System& system, const std::string& path
         message = "emulation is not paused";
         return false;
     }
-    if (!ReadCheckpoint(system, path, message)) {
+    if (!ReadCheckpoint(system, path, message, automatic)) {
         return false;
     }
     return restore(false, NowMs() - file_start_ms);
@@ -2547,7 +2618,7 @@ bool SaveStateAccess::LoadFromFile(Core::System& system, const std::string& path
 // Only handle allocation failures before restoring guest memory. Once the
 // restore starts, the caller must never assume a partial restore is safe.
 bool SaveStateAccess::ReadCheckpoint(Core::System& system, const std::string& path,
-                                     std::string& message) try {
+                                     std::string& message, ResumeCheck* automatic) try {
     auto& kernel = system.Kernel();
     KProcess* const app = kernel.ApplicationProcess();
     if (app == nullptr) {
@@ -2566,7 +2637,8 @@ bool SaveStateAccess::ReadCheckpoint(Core::System& system, const std::string& pa
     }
     char magic[8]{};
     f.read(magic, sizeof(magic));
-    if (!f || std::memcmp(magic, "EDENSS04", 8) != 0) {
+    const bool dread = app->GetProgramId() == DreadProgress::Title;
+    if (!f || std::memcmp(magic, dread ? "EDENSS05" : "EDENSS04", 8) != 0) {
         message = "not a state file of this build";
         return false;
     }
@@ -2575,7 +2647,8 @@ bool SaveStateAccess::ReadCheckpoint(Core::System& system, const std::string& pa
     snap->needs_graphics_rebuild = true;
     snap->quiescent = true;
     u64 mem_size{};
-    if (!ReadPod(f, snap->exe_id) || !ReadPod(f, snap->program_id) || !ReadPod(f, snap->dm_base) ||
+    if (!ReadPod(f, snap->exe_id) || !ReadPod(f, snap->program_id) ||
+        (dread && !ReadPod(f, snap->dread_progress)) || !ReadPod(f, snap->dm_base) ||
         !ReadPod(f, mem_size) || !ReadPod(f, snap->app_addr) || !ReadPod(f, snap->image_base) ||
         !ReadVec(f, snap->slab_starts, 64)) {
         message = "state file is truncated";
@@ -2591,6 +2664,9 @@ bool SaveStateAccess::ReadCheckpoint(Core::System& system, const std::string& pa
     }
     if (snap->program_id != app->GetProgramId()) {
         message = "the state file belongs to a different game";
+        return false;
+    }
+    if (!CheckResume(system, path, snap->program_id, snap->dread_progress, automatic, message)) {
         return false;
     }
     // Reject incompatible process slots before decoding RAM or evicting a valid checkpoint.
@@ -2754,6 +2830,15 @@ bool SaveStateAccess::ReadCheckpoint(Core::System& system, const std::string& pa
         return false;
     }
     snap->receipt = std::make_shared<SlotReceipt>();
+    // A synchronizer can replace an ordinary save while RAM is being decompressed.
+    // Check again before publishing the snapshot or touching guest memory.
+    if (!CheckResume(system, path, snap->program_id, snap->dread_progress, automatic, message) ||
+        !SlotUnchanged(path, opened)) {
+        if (message.empty()) {
+            message = "state changed during loading";
+        }
+        return false;
+    }
     snap->receipt->published = opened;
     snap->receipt->committed.store(true, std::memory_order_release);
     snap->cross_ready = true;

@@ -39,7 +39,10 @@ struct SaveStateAccess {
     static FileWriteStatus GetFileWriteStatus();
     /// Wait for publication and return the failure, if any, without discarding the capture.
     static std::string FinishFileWrite();
-    static bool LoadFromFile(Core::System& system, const std::string& path, std::string& message);
+    // Pass a result only on automatic boot. Manual F7 may recover an older state.
+    enum class ResumeCheck { Ready, NewerSave, ChangedSave, Unavailable };
+    static bool LoadFromFile(Core::System& system, const std::string& path, std::string& message,
+                             ResumeCheck* automatic = nullptr);
     static void Discard();
     /// 0 = nothing captured, 1 = captured in this session, 2 = came from a state file.
     static int SnapshotKind();
@@ -54,7 +57,8 @@ private:
     template <typename Prepare>
     static bool Capture(Core::System& system, std::string& message, bool require_quiescent,
                         Prepare&& prepare);
-    static bool ReadCheckpoint(Core::System& system, const std::string& path, std::string& message);
+    static bool ReadCheckpoint(Core::System& system, const std::string& path, std::string& message,
+                               ResumeCheck* automatic);
     static bool LoadImpl(Core::System& system, std::string& message);
     static void EnumAllSlabs(KernelCore& kernel, void* slab_infos);
     static void BuildKnownRanges(KernelCore& kernel, std::vector<std::pair<u64, u64>>& out);

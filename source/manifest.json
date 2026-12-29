@@ -1,12 +1,16 @@
 {
  "new_files": [
   {
+   "path": "src/core/hle/kernel/dread_progress.h",
+   "sha256": "cb7cfadab6e33c8298cd7bd78bf78878a0f10fc08ac1a3e0cc9aee3ffaced4f7"
+  },
+  {
    "path": "src/core/hle/kernel/k_save_state.cpp",
-   "sha256": "bac8428ac065e280fb338abd3fd93532c860f57703f36e3b38df30ef8fc5f274"
+   "sha256": "e68e84b602caf2ebf9114f6db3a9622f81b01fbd4a59132bc81735aa582bb70f"
   },
   {
    "path": "src/core/hle/kernel/k_save_state.h",
-   "sha256": "25012392a3cc609b40db032e5da2a06600c3adccad9e85acd09d1fe0bd269ac0"
+   "sha256": "2d3a0edb41a2d05f9173e5ddfd5ec5841bc203180afddb1e8f15dbb6c52e59e4"
   },
   {
    "path": "src/core/savestate_hooks.cpp",
