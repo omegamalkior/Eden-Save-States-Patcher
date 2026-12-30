@@ -29,9 +29,16 @@ inline std::atomic<bool> g_rebuild_graphics{false};
 /// Background threads (such as ADSP AudioRenderer) must not dereference the page table during this
 /// window.
 inline std::atomic<bool> g_restoring_ram{false};
+/// Count of ADSP AudioRenderer threads currently executing a command.
+inline std::atomic<u32> g_adsp_active{0};
+/// Serializes AudioRenderer ResetEffect() against ADSP command execution.
+inline std::mutex g_audio_effect_mutex;
 
-/// Steady-clock timestamp (ms) until which audio output is silenced after a save-state load,
-/// followed by a short smooth fade-in so stale post-load audio buffers cannot blast loud noise.
+/// Steady-clock audio mute state after a save-state load:
+///  0 = inactive
+/// -2 = restore in progress (LoadImpl / LoadAll running; silence without starting timer)
+/// -1 = restore complete, armed (first non-paused audio buffer latches now_ms + 450)
+/// >0 = mute deadline (ms), followed by 200 ms fade-in, then cleared back to 0.
 inline std::atomic<s64> g_audio_mute_until_ms{0};
 
 /// True the first time state is seen after the latest save state load. Host code that keeps
@@ -136,13 +143,17 @@ std::string ObjectName(const void* object);
 void Note(const std::string& text);
 /// True once a state file has been loaded into this process.
 bool LoadedFromFile();
+/// Resets per-session save-state flags when shutting down or discarding the current process.
+void ResetSession();
 /// Number of currently registered host-side save-state hooks.
 std::size_t RegisteredCount();
 /// Returns a short report.
 std::string LoadAll(const std::vector<Blob>& blobs);
 
-/// Application process pointer permitted to auto-save on quit/stop (prevents early-boot or
-/// bypassed-autoload exits from overwriting a preserved slot0.state).
-inline std::atomic<const void*> g_autosave_allowed_app{nullptr};
+/// Monotonic boot generation incremented on every game boot/stop so synchronous restarts and
+/// KProcess* slab reuse can never alias a prior session.
+inline std::atomic<u64> g_boot_generation{0};
+/// Boot generation permitted to auto-save on quit/stop (0 = not permitted).
+inline std::atomic<u64> g_autosave_allowed_gen{0};
 
 } // namespace Core::SaveStateHooks

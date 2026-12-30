@@ -28,6 +28,7 @@
 #include <fmt/format.h>
 
 #include "common/assert.h"
+#include "common/cityhash.h"
 #include "common/common_types.h"
 #include "common/fiber.h"
 #include "common/fs/path_util.h"
@@ -1112,6 +1113,11 @@ bool SaveStateAccess::Load(Core::System& system, std::string& message) {
         message = "the state in memory came from a file; save a new one first";
         return false;
     }
+    auto arm_audio_mute = SCOPE_GUARD {
+        s64 expected = -2;
+        Core::SaveStateHooks::g_audio_mute_until_ms.compare_exchange_strong(
+            expected, -1, std::memory_order_acq_rel);
+    };
     return LoadImpl(system, message);
 }
 
@@ -1424,12 +1430,19 @@ bool SaveStateAccess::LoadImpl(Core::System& system, std::string& message) {
     // Signal background threads (e.g. ADSP AudioRenderer and SystemManager) not to
     // touch guest memory or service KEvents while RAM, fixups, and adopted objects
     // are being restored.
-    Core::SaveStateHooks::g_audio_mute_until_ms.store(NowMs() + 5000, std::memory_order_release);
-    Core::SaveStateHooks::g_restoring_ram.store(true, std::memory_order_release);
+    Core::SaveStateHooks::g_audio_mute_until_ms.store(-2, std::memory_order_release);
+    const bool already_restoring =
+        Core::SaveStateHooks::g_restoring_ram.exchange(true, std::memory_order_seq_cst);
     auto ram_restore_guard = SCOPE_GUARD {
-        Core::SaveStateHooks::g_restoring_ram.store(false, std::memory_order_release);
-        Core::SaveStateHooks::g_audio_mute_until_ms.store(NowMs() + 450, std::memory_order_release);
+        if (!already_restoring) {
+            Core::SaveStateHooks::g_restoring_ram.store(false, std::memory_order_seq_cst);
+        }
     };
+    for (int wait_i = 0;
+         wait_i < 2000 && Core::SaveStateHooks::g_adsp_active.load(std::memory_order_seq_cst) != 0;
+         ++wait_i) {
+        std::this_thread::sleep_for(std::chrono::microseconds(50));
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(8));
     auto& page_table = app->GetPageTable().GetImpl();
     auto live_table = std::move(page_table);
@@ -2388,14 +2401,32 @@ static std::function<std::string(bool&)> MakeFileWriter(const Snapshot& snap,
                 WriteVec(f, blob.data);
             }
         }
-        f.write("EDENEND1", 8);
         f.flush();
         if (!f) {
             return std::string("writing the state file failed");
         }
         f.close();
+        u64 payload_hash = 0;
+        {
+            FileView payload_view(temp_path);
+            if (payload_view.data == nullptr || payload_view.size == 0) {
+                return "could not hash the temporary state file";
+            }
+            payload_hash = Common::CityHash64(reinterpret_cast<const char*>(payload_view.data),
+                                              static_cast<std::size_t>(payload_view.size));
+        }
+        {
+            std::ofstream tail_out(temp_path, std::ios::binary | std::ios::app);
+            WritePod(tail_out, payload_hash);
+            tail_out.write("EDENEND2", 8);
+            tail_out.flush();
+            if (!tail_out) {
+                return std::string("writing the state file footer failed");
+            }
+            tail_out.close();
+        }
         SlotStamp staged;
-        if (!f || !ReadSlotStamp(temp_path, staged) || !staged.present) {
+        if (!ReadSlotStamp(temp_path, staged) || !staged.present) {
             return "could not verify the temporary state file";
         }
 #ifdef _WIN32
@@ -2572,10 +2603,16 @@ bool SaveStateAccess::LoadFromFile(Core::System& system, const std::string& path
     const auto restore = [&](bool cached, s64 read_ms) {
         auto& snapshot = *g_snapshot;
         Core::SaveStateHooks::g_rebuild_graphics.store(snapshot.needs_graphics_rebuild);
+        Core::SaveStateHooks::g_restoring_ram.store(true, std::memory_order_release);
         g_force_cross = true;
         SCOPE_EXIT {
             g_force_cross = false;
             Core::SaveStateHooks::g_rebuild_graphics.store(false);
+            Core::SaveStateHooks::g_load_epoch.fetch_add(1, std::memory_order_release);
+            Core::SaveStateHooks::g_restoring_ram.store(false, std::memory_order_release);
+            s64 expected = -2;
+            Core::SaveStateHooks::g_audio_mute_until_ms.compare_exchange_strong(
+                expected, -1, std::memory_order_acq_rel);
         };
         if (!LoadImpl(system, message)) {
             return false;
@@ -2704,6 +2741,7 @@ bool SaveStateAccess::ReadCheckpoint(Core::System& system, const std::string& pa
         return false;
     }
     snap->chunks.resize(present.size());
+    u64 expected_payload_hash = 0;
     {
         std::vector<std::size_t> used;
         for (std::size_t i = 0; i < present.size(); ++i) {
@@ -2716,6 +2754,17 @@ bool SaveStateAccess::ReadCheckpoint(Core::System& system, const std::string& pa
         FileView view(path);
         if (view.data == nullptr) {
             message = "could not open the state file for reading";
+            return false;
+        }
+        if (view.size < 16 || std::memcmp(view.data + view.size - 8, "EDENEND2", 8) != 0) {
+            message = "state file is incomplete";
+            return false;
+        }
+        std::memcpy(&expected_payload_hash, view.data + view.size - 16, sizeof(u64));
+        const u64 actual_payload_hash = Common::CityHash64(
+            reinterpret_cast<const char*>(view.data), static_cast<std::size_t>(view.size - 16));
+        if (actual_payload_hash != expected_payload_hash) {
+            message = "state file is corrupted (checksum mismatch)";
             return false;
         }
         std::vector<std::pair<u64, u32>> where(used.size()); // offset of the data, stored size
@@ -2824,9 +2873,14 @@ bool SaveStateAccess::ReadCheckpoint(Core::System& system, const std::string& pa
         blobs.push_back(std::move(blob));
     }
 
+    u64 footer_hash = 0;
     char tail[8]{};
+    if (!ReadPod(f, footer_hash) || footer_hash != expected_payload_hash) {
+        message = "state file is corrupted (checksum mismatch)";
+        return false;
+    }
     f.read(tail, sizeof(tail));
-    if (!f || std::memcmp(tail, "EDENEND1", 8) != 0 ||
+    if (!f || std::memcmp(tail, "EDENEND2", 8) != 0 ||
         f.peek() != std::char_traits<char>::eof()) {
         message = "state file is incomplete";
         return false;
@@ -2909,6 +2963,7 @@ void SaveStateAccess::Discard() {
     g_write_status.store(WriteStatus::Idle);
     std::scoped_lock lock{g_mutex};
     g_snapshot.reset();
+    Core::SaveStateHooks::ResetSession();
 }
 
 } // namespace Kernel

@@ -113,7 +113,17 @@ void Note(const std::string& text) {
 }
 
 bool LoadedFromFile() {
-    return g_loaded_from_file.load(std::memory_order_relaxed);
+    return g_loaded_from_file.load(std::memory_order_acquire);
+}
+
+void ResetSession() {
+    g_loaded_from_file.store(false, std::memory_order_release);
+    g_audio_mute_until_ms.store(0, std::memory_order_release);
+    g_rebuild_graphics.store(false, std::memory_order_release);
+    g_restoring_ram.store(false, std::memory_order_release);
+    std::scoped_lock lk{g_hooks_mutex};
+    g_relocations.clear();
+    g_notes.clear();
 }
 
 std::size_t RegisteredCount() {

@@ -3,9 +3,89 @@
  "base_commit": "58c1e20ee58efa3900ba616207d460886214480b",
  "files": [
   {
+   "path": "src/audio_core/renderer/effect/effect_reset.h",
+   "sha256_before": "ed6bb121be919f3d4878046ff89fb5554b36ea1c0dcd6b96de755baf083e3fb9",
+   "sha256_after": "1bb2898b6b309a313136777c958312b66c8c22a54b3c3bfc5f02f263f40c4ae7",
+   "ops": [
+    {
+     "line": 5,
+     "remove": 0,
+     "insert": [
+      "",
+      "#include <mutex>"
+     ]
+    },
+    {
+     "line": 16,
+     "remove": 0,
+     "insert": [
+      "#include \"core/savestate_hooks.h\""
+     ]
+    },
+    {
+     "line": 25,
+     "remove": 0,
+     "insert": [
+      "    std::scoped_lock effect_lk{Core::SaveStateHooks::g_audio_effect_mutex};"
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/audio_core/adsp/apps/audio_renderer/command_list_processor.cpp",
+   "sha256_before": "713dc9c65fb49da4e69ed685adabf338152b109c94752a7a179f0f4fdcf1a95e",
+   "sha256_after": "18a3468110c9100e37f9a5d7d0974efcd640d9999e138d7b7ee3089059382762",
+   "ops": [
+    {
+     "line": 4,
+     "remove": 0,
+     "insert": [
+      "#include <mutex>"
+     ]
+    },
+    {
+     "line": 9,
+     "remove": 0,
+     "insert": [
+      "#include \"common/scope_exit.h\""
+     ]
+    },
+    {
+     "line": 14,
+     "remove": 0,
+     "insert": [
+      "#include \"core/savestate_hooks.h\""
+     ]
+    },
+    {
+     "line": 59,
+     "remove": 0,
+     "insert": [
+      "        if (Core::SaveStateHooks::g_restoring_ram.load(std::memory_order_seq_cst)) {",
+      "            break;",
+      "        }",
+      "        Core::SaveStateHooks::g_adsp_active.fetch_add(1, std::memory_order_seq_cst);",
+      "        auto adsp_leave = SCOPE_GUARD {",
+      "            Core::SaveStateHooks::g_adsp_active.fetch_sub(1, std::memory_order_seq_cst);",
+      "        };",
+      "        if (Core::SaveStateHooks::g_restoring_ram.load(std::memory_order_seq_cst)) {",
+      "            break;",
+      "        }"
+     ]
+    },
+    {
+     "line": 86,
+     "remove": 0,
+     "insert": [
+      "            std::scoped_lock effect_lk{Core::SaveStateHooks::g_audio_effect_mutex};"
+     ]
+    }
+   ]
+  },
+  {
    "path": "src/audio_core/renderer/command/effect/delay.cpp",
    "sha256_before": "95bfac51081fc231a99f479b1a383f018f558315bdf9a72dfadaef25f09ed8e6",
-   "sha256_after": "6884ebbe32b6f1eaa5a8ecd2a0abaefddad7d70979911f442da5f7a671ece427",
+   "sha256_after": "b9e8f4351f08838a6bc3af7910eb8447988a1a7de3e1ae95fe279e2edec1bbcd",
    "ops": [
     {
      "line": 4,
@@ -20,12 +100,23 @@
      "line": 224,
      "remove": 0,
      "insert": [
-      "        if (Core::SaveStateHooks::FirstUseSinceLoad(state_)) {",
+      "        if (Core::SaveStateHooks::FirstUseSinceLoad(state_) ||",
+      "            (parameter.channel_count > 0 && state_->delay_lines[0].buffer.empty())) {",
       "            // The restored memory holds another run's state, including its delay line buffers",
       "            // (host heap pointers). Start from a fresh state without freeing those.",
       "            auto* const fresh = new (static_cast<void*>(state_)) DelayInfo::State();",
       "            InitializeDelayEffect(parameter, *fresh, workbuffer);",
       "        } else"
+     ]
+    },
+    {
+     "line": 229,
+     "remove": 0,
+     "insert": [
+      "        if (parameter.channel_count > 0 && state_->delay_lines[0].buffer.empty()) {",
+      "            ApplyDelayEffect(parameter, *state_, false, input_buffers, output_buffers, processor.sample_count);",
+      "            return;",
+      "        }"
      ]
     }
    ]
@@ -33,7 +124,7 @@
   {
    "path": "src/audio_core/renderer/command/effect/i3dl2_reverb.cpp",
    "sha256_before": "89c07d48180d515ab83f558fc184f584dfbf10632995b3aa188606c63a0c67b3",
-   "sha256_after": "8a3515eaac1b2b2f9f88cb581f485452e2fea510c1cc05b8f994c5462fa5a924",
+   "sha256_after": "c9d8a1e7c34255e4cca679302d872687fb54706a3610963c174c076d6e9c9aeb",
    "ops": [
     {
      "line": 9,
@@ -48,12 +139,28 @@
      "line": 427,
      "remove": 0,
      "insert": [
-      "        if (Core::SaveStateHooks::FirstUseSinceLoad(state_)) {",
+      "        if (Core::SaveStateHooks::FirstUseSinceLoad(state_) ||",
+      "            state_->early_delay_line.buffer.empty() ||",
+      "            state_->early_delay_line.input == nullptr ||",
+      "            state_->early_delay_line.output == nullptr ||",
+      "            state_->fdn_delay_lines[0].output == nullptr) {",
       "            // The restored memory holds another run's state, including its delay line buffers",
       "            // (host heap pointers). Start from a fresh state without freeing those.",
       "            auto* const fresh = new (static_cast<void*>(state_)) I3dl2ReverbInfo::State();",
       "            InitializeI3dl2ReverbEffect(parameter, *fresh, workbuffer);",
       "        } else"
+     ]
+    },
+    {
+     "line": 432,
+     "remove": 0,
+     "insert": [
+      "        if (state_->early_delay_line.buffer.empty() ||",
+      "            state_->early_delay_line.input == nullptr ||",
+      "            state_->early_delay_line.output == nullptr) {",
+      "            ApplyI3dl2ReverbEffectBypass(input_buffers, output_buffers, parameter.channel_count, processor.sample_count);",
+      "            return;",
+      "        }"
      ]
     }
    ]
@@ -61,7 +168,7 @@
   {
    "path": "src/audio_core/renderer/command/effect/reverb.cpp",
    "sha256_before": "58629ff05d459d34823e41c0c2a9368687b10bf435440c10a8efe104467b4155",
-   "sha256_after": "403f87bec4b40945f9c149d034c14cae0415eaddcdafabef1b9dbc212f660ce2",
+   "sha256_after": "08f394a05407de2ca517980560b4292d175dbbc717ad7aa2c9284508f81fbe4f",
    "ops": [
     {
      "line": 10,
@@ -76,7 +183,11 @@
      "line": 464,
      "remove": 0,
      "insert": [
-      "        if (Core::SaveStateHooks::FirstUseSinceLoad(state_)) {",
+      "        if (Core::SaveStateHooks::FirstUseSinceLoad(state_) ||",
+      "            state_->pre_delay_line.buffer.empty() ||",
+      "            state_->pre_delay_line.input == nullptr ||",
+      "            state_->pre_delay_line.output == nullptr ||",
+      "            state_->fdn_delay_lines[0].output == nullptr) {",
       "            // The restored memory holds another run's state, including its delay line buffers",
       "            // (host heap pointers). Start from a fresh state without freeing those.",
       "            auto* const fresh = new (static_cast<void*>(state_)) ReverbInfo::State();",
@@ -84,13 +195,25 @@
       "                                   long_size_pre_delay_supported);",
       "        } else"
      ]
+    },
+    {
+     "line": 469,
+     "remove": 0,
+     "insert": [
+      "        if (state_->pre_delay_line.buffer.empty() ||",
+      "            state_->pre_delay_line.input == nullptr ||",
+      "            state_->pre_delay_line.output == nullptr) {",
+      "            ApplyReverbEffectBypass(input_buffers, output_buffers, parameter.channel_count, processor.sample_count);",
+      "            return;",
+      "        }"
+     ]
     }
    ]
   },
   {
    "path": "src/audio_core/renderer/memory/pool_mapper.cpp",
    "sha256_before": "5ab4c7b7e5a5d8acfdda9e7d7adae55893693d1aad54392750e78eb8cfb5de99",
-   "sha256_after": "6c0040154c516fbb710880bd465869395a9964e313262cea13b6562f8e0e5d59",
+   "sha256_after": "68559e62b6d7d835b2c11aee7e4a0d8c98767b93858820110c70edd9fe2bb057",
    "ops": [
     {
      "line": 6,
@@ -117,17 +240,21 @@
      "insert": [
       "        // Save states: after a state file is loaded into a fresh process the game believes this",
       "        // pool is attached while the renderer has never seen it. Attach it quietly.",
-      "        if (in_params.state != MemoryPoolInfo::State::Invalid &&",
+      "        if (Core::SaveStateHooks::LoadedFromFile() &&",
+      "            in_params.state != MemoryPoolInfo::State::Invalid &&",
       "            in_params.state != MemoryPoolInfo::State::Detached &&",
       "            in_params.state != MemoryPoolInfo::State::Released && !pool.IsMapped() &&",
       "            in_params.address != 0 && in_params.size != 0 &&",
       "            Common::Is4KBAligned(in_params.address) && Common::Is4KBAligned(in_params.size)) {",
       "            LOG_INFO(Service_Audio, \"SaveState: re-attaching memory pool {:#x} size {:#x} state {}\",",
       "                     in_params.address, in_params.size, static_cast<u32>(in_params.state));",
-      "            auto request = in_params;",
-      "            request.state = MemoryPoolInfo::State::RequestAttach;",
-      "            MemoryPoolInfo::OutStatus unused{};",
-      "            Update(pool, request, unused);",
+      "            const CpuAddr pool_addr = in_params.address;",
+      "            const u64 pool_len = in_params.size;",
+      "            pool.SetCpuAddress(pool_addr, pool_len);",
+      "            Map(pool);",
+      "            if (!pool.IsMapped()) {",
+      "                pool.SetCpuAddress(0ULL, 0ULL);",
+      "            }",
       "        }"
      ]
     },
@@ -169,8 +296,18 @@
   {
    "path": "src/audio_core/sink/sink_stream.cpp",
    "sha256_before": "aa8cb8a8095ae63049eaeac237436bd0b2ecbf684c828adf4b51375141adcac0",
-   "sha256_after": "384e9d7564015c9d5f56ff90aec08e050251f53bce360d6dfe6acaeaf4230ae0",
+   "sha256_after": "2f6f0b228f7a77f37bfb8a24a61cff936540fe37d36e9f75862875d54b025b1f",
    "ops": [
+    {
+     "line": 9,
+     "remove": 0,
+     "insert": [
+      "#include <chrono>",
+      "#include <cstdlib>",
+      "#include <fstream>",
+      "#include <mutex>"
+     ]
+    },
     {
      "line": 22,
      "remove": 0,
@@ -182,12 +319,28 @@
      "line": 214,
      "remove": 0,
      "insert": [
-      "    if (const s64 mute_until =",
-      "            Core::SaveStateHooks::g_audio_mute_until_ms.load(std::memory_order_acquire);",
-      "        mute_until != 0) {",
-      "        const auto since_boot = std::chrono::steady_clock::now().time_since_epoch();",
-      "        const s64 now_ms =",
-      "            std::chrono::duration_cast<std::chrono::milliseconds>(since_boot).count();",
+      "    s64 mute_until =",
+      "        Core::SaveStateHooks::g_audio_mute_until_ms.load(std::memory_order_acquire);",
+      "    const auto audio_clock_ms = []() -> s64 {",
+      "        const auto elapsed_since_boot = std::chrono::steady_clock::now().time_since_epoch();",
+      "        return std::chrono::duration_cast<std::chrono::milliseconds>(elapsed_since_boot).count();",
+      "    };",
+      "    const s64 now_ms = mute_until != 0 ? audio_clock_ms() : 0;",
+      "    if (mute_until == -2) {",
+      "        std::memset(output_buffer.data(), 0, num_frames * frame_size_bytes);",
+      "        last_frame.fill(0);",
+      "    } else if (mute_until == -1) {",
+      "        s64 expected_state = -1;",
+      "        const s64 armed_until = now_ms + 450;",
+      "        if (Core::SaveStateHooks::g_audio_mute_until_ms.compare_exchange_strong(",
+      "                expected_state, armed_until, std::memory_order_acq_rel)) {",
+      "            mute_until = armed_until;",
+      "        } else {",
+      "            mute_until = expected_state;",
+      "        }",
+      "        std::memset(output_buffer.data(), 0, num_frames * frame_size_bytes);",
+      "        last_frame.fill(0);",
+      "    } else if (mute_until > 0) {",
       "        constexpr s64 fade_ms = 200;",
       "        if (now_ms < mute_until) {",
       "            std::memset(output_buffer.data(), 0, num_frames * frame_size_bytes);",
@@ -198,7 +351,36 @@
       "            for (std::size_t i = 0; i < total; ++i) {",
       "                output_buffer[i] = static_cast<s16>(static_cast<f32>(output_buffer[i]) * gain);",
       "            }",
+      "        } else {",
+      "            s64 expected_deadline = mute_until;",
+      "            Core::SaveStateHooks::g_audio_mute_until_ms.compare_exchange_strong(",
+      "                expected_deadline, 0, std::memory_order_acq_rel);",
       "        }",
+      "    }",
+      "",
+      "    static const char* const pcm_log_path = std::getenv(\"EDEN_SS_PCM_LOG\");",
+      "    static const bool pcm_silence = std::getenv(\"EDEN_SS_PCM_SILENCE\") != nullptr;",
+      "    if (pcm_log_path != nullptr && pcm_log_path[0] != '\\0') {",
+      "        s32 peak = 0;",
+      "        const std::size_t sample_count = num_frames * frame_size;",
+      "        for (std::size_t idx = 0; idx < sample_count; ++idx) {",
+      "            const s32 mag = output_buffer[idx] < 0 ? -static_cast<s32>(output_buffer[idx])",
+      "                                                   : static_cast<s32>(output_buffer[idx]);",
+      "            if (mag > peak) {",
+      "                peak = mag;",
+      "            }",
+      "        }",
+      "        const s64 log_ms = now_ms != 0 ? now_ms : audio_clock_ms();",
+      "        static std::mutex pcm_log_mutex;",
+      "        std::scoped_lock lk{pcm_log_mutex};",
+      "        std::ofstream pcm_out(pcm_log_path, std::ios::app);",
+      "        if (pcm_out) {",
+      "            pcm_out << log_ms << ' ' << mute_until << ' ' << peak << ' ' << num_frames << '\\n';",
+      "        }",
+      "    }",
+      "    if (pcm_silence) {",
+      "        std::memset(output_buffer.data(), 0, num_frames * frame_size_bytes);",
+      "        last_frame.fill(0);",
       "    }",
       ""
      ]
@@ -343,31 +525,18 @@
   {
    "path": "src/common/host_memory.cpp",
    "sha256_before": "6fc04610cbbaa8b86d06f241c69e8329e53b3150a09b11f6dc2392fd81f92983",
-   "sha256_after": "7c22575fc7fb14f5ef9b004ff0b08b791f29caf1b1d2d80a8894220ae9e9c74b",
+   "sha256_after": "e15b2ad7abef87019655cceab4bae942e0b054b1e2c9786a35505331a1f60ebb",
    "ops": [
     {
-     "line": 146,
+     "line": 714,
      "remove": 0,
      "insert": [
-      "        // Save state support: prefer a fixed address so pointers into guest RAM stay valid",
-      "        // across runs; fall back to any address if it is taken.",
-      "        const auto reserve_at = [this](u64 wanted, size_t bytes) {",
-      "            constexpr DWORD how = MEM_RESERVE_PLACEHOLDER | MEM_RESERVE;",
-      "            void* const place = reinterpret_cast<void*>(wanted);",
-      "            void* const got =",
-      "                pfn_VirtualAlloc2(process, place, bytes, how, PAGE_NOACCESS, nullptr, 0);",
-      "            return static_cast<u8*>(got);",
-      "        };",
-      "        backing_base = reserve_at(0x0000600000000000ULL, backing_size);",
-      "        if (backing_base == nullptr)"
-     ]
-    },
-    {
-     "line": 164,
-     "remove": 0,
-     "insert": [
-      "        virtual_base = reserve_at(0x0000680000000000ULL, virtual_size);",
-      "        if (virtual_base == nullptr)"
+      "void HostMemory::UnmapAll() {",
+      "    if (impl && virtual_base != nullptr && virtual_size > 0) {",
+      "        impl->Unmap(virtual_base_offset, virtual_size);",
+      "    }",
+      "}",
+      ""
      ]
     }
    ]
@@ -390,9 +559,24 @@
    ]
   },
   {
+   "path": "src/common/host_memory.h",
+   "sha256_before": "9b431c91fec2576a82f55dc988d3e96ac4dbfb14d945b6f467daa7413008dfaf",
+   "sha256_after": "0a91eb1f588c472c3bc6818013219479dd850062c73214f7aae78e94f7b66ea1",
+   "ops": [
+    {
+     "line": 50,
+     "remove": 0,
+     "insert": [
+      "",
+      "    void UnmapAll();"
+     ]
+    }
+   ]
+  },
+  {
    "path": "src/core/core.cpp",
    "sha256_before": "f1eeb5e494bdb782055bd46b7c97e77b2a8363a07cac2a2ca0c4aec2b02ce2d2",
-   "sha256_after": "4dcca8e6b7372a1b4de0b7dffd382f23817f480ae81ea279bc2b4740a9837799",
+   "sha256_after": "2ff4a8e9f84e6966e1087a04a5a9d7067932aca58dcb9d47d1d9d00325e10fcf",
    "ops": [
     {
      "line": 34,
@@ -406,6 +590,15 @@
      "remove": 0,
      "insert": [
       "        Kernel::SaveStateAccess::Discard();"
+     ]
+    },
+    {
+     "line": 418,
+     "remove": 0,
+     "insert": [
+      "        if (device_memory) {",
+      "            device_memory->buffer.UnmapAll();",
+      "        }"
      ]
     }
    ]
@@ -2993,9 +3186,107 @@
    ]
   },
   {
+   "path": "src/yuzu/bootmanager.h",
+   "sha256_before": "eaf5de9bc1a98fb87ee730ed4010e6739d2a0244b7a83cf6e225066322c8e9a4",
+   "sha256_after": "513f332c5337e420aa1827159ff891633fba0de8add4bdea5911a73033a8bb37",
+   "ops": [
+    {
+     "line": 84,
+     "remove": 12,
+     "insert": [
+      "        std::unique_lock pause_lock{m_should_run_mutex};",
+      "        this->m_should_run = should_run;",
+      "        m_should_run_cv.notify_all();",
+      "        if (!should_run) {",
+      "            m_should_run_cv.wait(pause_lock, [&] {",
+      "                return m_savestate_paused || m_stop_source.stop_requested() || !isRunning();",
+      "            });",
+      "        }"
+     ]
+    },
+    {
+     "line": 112,
+     "remove": 0,
+     "insert": [
+      "        m_should_run_cv.notify_all();"
+     ]
+    },
+    {
+     "line": 126,
+     "remove": 0,
+     "insert": [
+      "    bool m_savestate_paused{false};"
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/yuzu/bootmanager.cpp",
+   "sha256_before": "5b5436c4c17df39558bd3df7221a4c4f956af8e8a95b68f0af8adcf6696c4960",
+   "sha256_after": "1b5b055cebaa94e325413e72497f147e0a79fae43cc177cf6015e54c7dfbb17d",
+   "ops": [
+    {
+     "line": 114,
+     "remove": 0,
+     "insert": [
+      "            m_savestate_paused = false;"
+     ]
+    },
+    {
+     "line": 116,
+     "remove": 0,
+     "insert": [
+      "            m_should_run_cv.notify_all();"
+     ]
+    },
+    {
+     "line": 120,
+     "remove": 0,
+     "insert": [
+      "            m_savestate_paused = true;"
+     ]
+    },
+    {
+     "line": 121,
+     "remove": 0,
+     "insert": [
+      "            m_should_run_cv.notify_all();"
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/yuzu/main_window.h",
+   "sha256_before": "722cb59c0fe67cab3c427909fe339e698bab200723007f4b438f3078deee9954",
+   "sha256_after": "5d6113c40c3a599e75e521fc17a581be48737589c696c89d5d483ab1355168db",
+   "ops": [
+    {
+     "line": 565,
+     "remove": 0,
+     "insert": [
+      "",
+      "    // Save-state UI/session state (initialized once per MainWindow; reset synchronously on stop/boot).",
+      "    bool savestate_ui_initialized{false};",
+      "    struct SaveStateAutoLoad {",
+      "        u64 generation{};",
+      "        void* app{};",
+      "        bool done{};",
+      "        bool older_version_notice{};",
+      "        bool skipped{};",
+      "        qint64 ready_since_ms{};",
+      "    };",
+      "    SaveStateAutoLoad savestate_auto_load{};",
+      "    std::function<void(const QString&, int, bool)> show_savestate_osd;",
+      "    int savestate_test_stall_resume_ms{0};",
+      "    void ResetSaveStateAutoLoad(bool bump_generation);"
+     ]
+    }
+   ]
+  },
+  {
    "path": "src/yuzu/main_window.cpp",
    "sha256_before": "608a7024c05a5318647c5bc07a60b4ffae349c3e86fd29f893e5d798263f9e24",
-   "sha256_after": "d9d2a60676f50610f9a097cbc6fc6e5213a719f0997199686dc580bf95d41262",
+   "sha256_after": "6fdac1c2a66c49dbf5e4aa4bbe15bf1f9e9de51ea6230fbf4e65b05d8b17944f",
    "ops": [
     {
      "line": 60,
@@ -3015,11 +3306,28 @@
      ]
     },
     {
+     "line": 1389,
+     "remove": 0,
+     "insert": [
+      "    const_cast<ControllerShortcut*>(controller_hotkey)->disconnect(this);"
+     ]
+    },
+    {
+     "line": 1435,
+     "remove": 0,
+     "insert": [
+      "        const_cast<QShortcut*>(hotkey)->disconnect(this);",
+      "        const_cast<ControllerShortcut*>(controller_hotkey)->disconnect(this);"
+     ]
+    },
+    {
      "line": 1440,
      "remove": 0,
      "insert": [
       "    // Experimental save states: one F5/F7 file slot per title and executable build.",
-      "    {",
+      "    // Guarded so OnConfigure() re-calling InitializeHotkeys() never duplicates UI/timers.",
+      "    if (!savestate_ui_initialized) {",
+      "        savestate_ui_initialized = true;",
       "        // Floating in-game OSD toast (works in both windowed and fullscreen, never steals focus).",
       "        auto* osd_label = new QLabel(nullptr);",
       "        osd_label->setAttribute(Qt::WA_TranslucentBackground);",
@@ -3092,6 +3400,7 @@
       "            osd_label->raise();",
       "            osd_hide_timer->start(duration_ms);",
       "        };",
+      "        show_savestate_osd = show_state_osd;",
       "",
       "        // Keep the UI thread responsive during compression. A queued capture can",
       "        // still fail on flush, replacement, or verification of the destination.",
@@ -3209,6 +3518,10 @@
       "                emu_thread->SetRunning(true);",
       "                QThread::msleep(8);",
       "            }",
+      "            if (ok && load && savestate_test_stall_resume_ms > 0) {",
+      "                const int stall_ms = std::exchange(savestate_test_stall_resume_ms, 0);",
+      "                QThread::msleep(static_cast<unsigned long>(stall_ms));",
+      "            }",
       "            if (was_running) {",
       "                if (!emu_thread->IsRunning()) {",
       "                    emu_thread->SetRunning(true);",
@@ -3217,13 +3530,15 @@
       "                emu_thread->SetRunning(false);",
       "            }",
       "            if (resume != Resume::Ready) {",
-      "                const auto notice = resume == Resume::NewerSave",
-      "                                        ? tr(\"Auto-load skipped: newer in-game save\")",
-      "                                    : resume == Resume::ChangedSave",
-      "                                        ? tr(\"Auto-load skipped: in-game save changed\")",
-      "                                        : tr(\"Auto-load skipped: cannot verify in-game save\");",
+      "                savestate_auto_load.skipped = true;",
+      "                const auto notice =",
+      "                    resume == Resume::NewerSave",
+      "                        ? tr(\"Auto-load skipped (newer in-game save) — auto-save paused until F5\")",
+      "                    : resume == Resume::ChangedSave",
+      "                        ? tr(\"Auto-load skipped (in-game save changed) — auto-save paused until F5\")",
+      "                        : tr(\"Auto-load skipped (save unverified) — auto-save paused until F5\");",
       "                statusBar()->showMessage(notice, 10000);",
-      "                show_state_osd(notice, 5500, false);",
+      "                show_state_osd(notice, 5500, true);",
       "                return notice;",
       "            }",
       "            const QString text = QStringLiteral(\"%1 state%4 %2: %3\")",
@@ -3234,9 +3549,12 @@
       "            if (action == 2) {",
       "                save_result_timer->stop();",
       "                if (ok || retrying) {",
-      "                    if (auto* const cur_app = QtCommon::system->Kernel().ApplicationProcess()) {",
-      "                        Core::SaveStateHooks::g_autosave_allowed_app.store(",
-      "                            cur_app, std::memory_order_release);",
+      "                    const u64 cur_gen =",
+      "                        Core::SaveStateHooks::g_boot_generation.load(std::memory_order_acquire);",
+      "                    if (cur_gen != 0) {",
+      "                        Core::SaveStateHooks::g_autosave_allowed_gen.store(",
+      "                            cur_gen, std::memory_order_release);",
+      "                        savestate_auto_load.skipped = false;",
       "                    }",
       "                    const auto pending = retrying ? tr(\"Retrying the previous checkpoint...\")",
       "                                                  : tr(\"Writing checkpoint to disk...\");",
@@ -3251,9 +3569,12 @@
       "                               4000, true);",
       "            }",
       "            if (ok && load) {",
-      "                if (auto* const cur_app = QtCommon::system->Kernel().ApplicationProcess()) {",
-      "                    Core::SaveStateHooks::g_autosave_allowed_app.store(",
-      "                        cur_app, std::memory_order_release);",
+      "                const u64 cur_gen =",
+      "                    Core::SaveStateHooks::g_boot_generation.load(std::memory_order_acquire);",
+      "                if (cur_gen != 0) {",
+      "                    Core::SaveStateHooks::g_autosave_allowed_gen.store(",
+      "                        cur_gen, std::memory_order_release);",
+      "                    savestate_auto_load.skipped = false;",
       "                }",
       "                using Status = Kernel::SaveStateAccess::FileWriteStatus;",
       "                const auto status = Kernel::SaveStateAccess::GetFileWriteStatus();",
@@ -3299,60 +3620,49 @@
       "        // Automatic load-state on game boot: as soon as a newly launched game finishes its initial",
       "        // graphics/service setup and has a saved slot for this build, restore it automatically",
       "        // (hold Shift during boot to skip).",
-      "        struct AutoLoadState {",
-      "            Kernel::KProcess* app{};",
-      "            bool done{};",
-      "            bool older_version_notice{};",
-      "            qint64 ready_since_ms{};",
-      "        };",
-      "        auto auto_load = std::make_shared<AutoLoadState>();",
       "        auto* auto_load_timer = new QTimer(this);",
       "        connect(auto_load_timer, &QTimer::timeout, this,",
-      "                [this, auto_load, hotkey_load, show_state_osd] {",
-      "            if (!emulation_running || !emu_thread || !emu_thread->IsRunning() ||",
+      "                [this, hotkey_load, show_state_osd] {",
+      "            const u64 cur_gen =",
+      "                Core::SaveStateHooks::g_boot_generation.load(std::memory_order_acquire);",
+      "            if (cur_gen == 0 || !emulation_running || !emu_thread || !emu_thread->IsRunning() ||",
       "                !QtCommon::system || !QtCommon::system->IsPoweredOn()) {",
-      "                auto_load->app = nullptr;",
-      "                auto_load->done = false;",
-      "                auto_load->older_version_notice = false;",
-      "                auto_load->ready_since_ms = 0;",
-      "                Core::SaveStateHooks::g_autosave_allowed_app.store(nullptr,",
-      "                                                                   std::memory_order_release);",
+      "                ResetSaveStateAutoLoad(false);",
       "                return;",
       "            }",
       "            auto* const app = QtCommon::system->Kernel().ApplicationProcess();",
       "            if (app == nullptr) {",
       "                return;",
       "            }",
-      "            if (app != auto_load->app) {",
-      "                auto_load->app = app;",
-      "                auto_load->done = false;",
-      "                auto_load->older_version_notice = false;",
-      "                auto_load->ready_since_ms = 0;",
-      "                Core::SaveStateHooks::g_autosave_allowed_app.store(nullptr,",
-      "                                                                   std::memory_order_release);",
+      "            if (cur_gen != savestate_auto_load.generation || app != savestate_auto_load.app) {",
+      "                savestate_auto_load = {};",
+      "                savestate_auto_load.generation = cur_gen;",
+      "                savestate_auto_load.app = app;",
+      "                Core::SaveStateHooks::g_autosave_allowed_gen.store(0, std::memory_order_release);",
       "                const std::string app_dir = QCoreApplication::applicationDirPath().toStdString();",
       "                const u64 program_id = app->GetProgramId();",
       "                const std::string slot = Kernel::SaveStateAccess::SlotPath(app_dir, program_id, false);",
       "                if (slot.empty()) {",
       "                    if (Kernel::SaveStateAccess::HasOlderBuildSlot(app_dir, program_id)) {",
-      "                        auto_load->older_version_notice = true;",
+      "                        savestate_auto_load.older_version_notice = true;",
       "                    } else {",
-      "                        auto_load->done = true;",
-      "                        Core::SaveStateHooks::g_autosave_allowed_app.store(",
-      "                            app, std::memory_order_release);",
+      "                        savestate_auto_load.done = true;",
+      "                        Core::SaveStateHooks::g_autosave_allowed_gen.store(",
+      "                            cur_gen, std::memory_order_release);",
       "                        return;",
       "                    }",
       "                }",
       "            }",
-      "            if (auto_load->done) {",
+      "            if (savestate_auto_load.done) {",
       "                return;",
       "            }",
-      "            if (auto_load->older_version_notice) {",
+      "            if (savestate_auto_load.older_version_notice) {",
       "                if (Core::SaveStateHooks::RegisteredCount() < 8) {",
       "                    return;",
       "                }",
-      "                auto_load->done = true;",
-      "                Core::SaveStateHooks::g_autosave_allowed_app.store(app, std::memory_order_release);",
+      "                savestate_auto_load.done = true;",
+      "                Core::SaveStateHooks::g_autosave_allowed_gen.store(",
+      "                    cur_gen, std::memory_order_release);",
       "                show_state_osd(tr(\"New version — old save state cannot be loaded\"), 5500, true);",
       "                LOG_INFO(Frontend, \"SaveState: older build slot exists; skipping auto-load\");",
       "                return;",
@@ -3369,26 +3679,26 @@
       "                pad_skip = minus_held || lr_held;",
       "            }",
       "            if ((QApplication::queryKeyboardModifiers() & Qt::ShiftModifier) || pad_skip) {",
-      "                auto_load->done = true;",
-      "                show_state_osd(tr(\"Auto-load skipped\"), 2500, false);",
-      "                LOG_INFO(Frontend, \"SaveState: auto-load on boot skipped ({} held)\",",
-      "                         pad_skip ? \"controller\" : \"Shift\");",
+      "                savestate_auto_load.done = true;",
+      "                savestate_auto_load.skipped = true;",
+      "                show_state_osd(tr(\"Auto-load skipped — auto-save paused until F5\"), 4500, true);",
+      "                LOG_INFO(Frontend, \"SaveState: auto-load on boot skipped ({} held); auto-save paused until manual F5/F7\", pad_skip ? \"controller\" : \"Shift\");",
       "                return;",
       "            }",
       "            if (QtCommon::system->GPU().ShaderNotify().ShadersBuilding() > 0 ||",
       "                Core::SaveStateHooks::RegisteredCount() < 8) {",
-      "                auto_load->ready_since_ms = 0;",
+      "                savestate_auto_load.ready_since_ms = 0;",
       "                return;",
       "            }",
       "            const qint64 now = QDateTime::currentMSecsSinceEpoch();",
-      "            if (auto_load->ready_since_ms == 0) {",
-      "                auto_load->ready_since_ms = now;",
+      "            if (savestate_auto_load.ready_since_ms == 0) {",
+      "                savestate_auto_load.ready_since_ms = now;",
       "                return;",
       "            }",
-      "            if (now - auto_load->ready_since_ms < 2500) {",
+      "            if (now - savestate_auto_load.ready_since_ms < 2500) {",
       "                return;",
       "            }",
-      "            auto_load->done = true;",
+      "            savestate_auto_load.done = true;",
       "            const QString result = hotkey_load(true);",
       "            LOG_INFO(Frontend, \"SaveState: auto-load on boot -> {}\", result.toStdString());",
       "        });",
@@ -3439,6 +3749,14 @@
      ]
     },
     {
+     "line": 2105,
+     "remove": 0,
+     "insert": [
+      "    ResetSaveStateAutoLoad(true);",
+      ""
+     ]
+    },
+    {
      "line": 2214,
      "remove": 0,
      "insert": [
@@ -3447,31 +3765,50 @@
       "    // existing slot file, and bounded retries ensure quitting never hangs.",
       "    if (emu_thread && QtCommon::system && QtCommon::system->IsPoweredOn()) {",
       "        if (auto* const app = QtCommon::system->Kernel().ApplicationProcess(); app != nullptr) {",
+      "            const u64 cur_gen =",
+      "                Core::SaveStateHooks::g_boot_generation.load(std::memory_order_acquire);",
+      "            const u64 allowed_gen =",
+      "                Core::SaveStateHooks::g_autosave_allowed_gen.load(std::memory_order_acquire);",
       "            if (QtCommon::system->GetNVDECActive()) {",
-      "                LOG_INFO(Frontend, \"SaveState: auto-save on quit skipped: video active\");",
-      "            } else if (Core::SaveStateHooks::g_autosave_allowed_app.load(",
-      "                           std::memory_order_acquire) != app) {",
+      "                LOG_INFO(Frontend, \"SaveState: auto-save on quit skipped: video active (0 ms)\");",
+      "            } else if (cur_gen == 0 || allowed_gen != cur_gen) {",
       "                LOG_INFO(Frontend, \"SaveState: auto-save on quit skipped: auto-load pending or bypassed\");",
+      "                if (savestate_auto_load.skipped && show_savestate_osd) {",
+      "                    show_savestate_osd(tr(\"Auto-save skipped (auto-load was bypassed)\"), 2500, true);",
+      "                }",
       "            } else {",
       "                const std::string state_path = Kernel::SaveStateAccess::SlotPath(",
       "                    QCoreApplication::applicationDirPath().toStdString(), app->GetProgramId(),",
       "                    true);",
       "                if (!state_path.empty()) {",
+      "                    const qint64 quit_start_ms = QDateTime::currentMSecsSinceEpoch();",
+      "                    constexpr qint64 MaxQuitRetryMs = 3000;",
       "                    const bool was_running = emu_thread->IsRunning();",
       "                    std::string state_message;",
       "                    bool ok = false;",
       "                    bool retrying = false;",
       "                    for (int attempt = 0; attempt < 300; ++attempt) {",
+      "                        if (QtCommon::system->GetNVDECActive()) {",
+      "                            state_message = \"video active\";",
+      "                            break;",
+      "                        }",
       "                        if (emu_thread->IsRunning()) {",
       "                            emu_thread->SetRunning(false);",
       "                        }",
       "                        state_message.clear();",
-      "                        const bool last_attempt = !was_running || attempt == 299;",
+      "                        const qint64 elapsed_ms =",
+      "                            QDateTime::currentMSecsSinceEpoch() - quit_start_ms;",
+      "                        const bool timed_out = elapsed_ms >= MaxQuitRetryMs;",
+      "                        const bool last_attempt = !was_running || attempt == 299 || timed_out;",
       "                        if (!last_attempt &&",
       "                            Kernel::SaveStateAccess::Busy(*QtCommon::system, state_message)) {",
       "                            emu_thread->SetRunning(true);",
       "                            QThread::msleep(static_cast<unsigned long>(2 + (attempt * 7) % 23));",
       "                            continue;",
+      "                        }",
+      "                        if (timed_out &&",
+      "                            Kernel::SaveStateAccess::Busy(*QtCommon::system, state_message)) {",
+      "                            break;",
       "                        }",
       "                        state_message.clear();",
       "                        ok = Kernel::SaveStateAccess::SaveToFile(*QtCommon::system, state_path,",
@@ -3484,21 +3821,63 @@
       "                    }",
       "                    if (ok || retrying) {",
       "                        const std::string write_err = Kernel::SaveStateAccess::FinishFileWrite();",
+      "                        const qint64 total_ms =",
+      "                            QDateTime::currentMSecsSinceEpoch() - quit_start_ms;",
       "                        if (write_err.empty()) {",
-      "                            LOG_INFO(Frontend, \"SaveState: auto-saved on quit to {}\", state_path);",
+      "                            LOG_INFO(Frontend, \"SaveState: auto-saved on quit to {} ({} ms)\", state_path, total_ms);",
       "                        } else {",
-      "                            LOG_WARNING(Frontend, \"SaveState: auto-save on quit failed: {}\",",
-      "                                        write_err);",
+      "                            LOG_WARNING(Frontend, \"SaveState: auto-save on quit failed: {} ({} ms)\", write_err, total_ms);",
       "                        }",
       "                    } else {",
-      "                        LOG_INFO(Frontend, \"SaveState: auto-save on quit skipped: {}\",",
-      "                                 state_message);",
+      "                        const qint64 total_ms =",
+      "                            QDateTime::currentMSecsSinceEpoch() - quit_start_ms;",
+      "                        LOG_INFO(Frontend, \"SaveState: auto-save on quit skipped: {} ({} ms)\", state_message, total_ms);",
       "                    }",
       "                }",
       "            }",
       "        }",
       "    }",
       ""
+     ]
+    },
+    {
+     "line": 2239,
+     "remove": 0,
+     "insert": [
+      "    disconnect(&shutdown_timer, nullptr, this, nullptr);"
+     ]
+    },
+    {
+     "line": 2240,
+     "remove": 1,
+     "insert": [
+      "    const EmuThread* const stopping_thread = emu_thread.get();",
+      "    connect(emu_thread.get(), &QThread::finished, this, [this, stopping_thread] {",
+      "        if (emu_thread.get() == stopping_thread) {",
+      "            this->OnEmulationStopped();",
+      "        }",
+      "    });"
+     ]
+    },
+    {
+     "line": 2263,
+     "remove": 0,
+     "insert": [
+      "void MainWindow::ResetSaveStateAutoLoad(bool bump_generation) {",
+      "    savestate_auto_load = {};",
+      "    Core::SaveStateHooks::g_autosave_allowed_gen.store(0, std::memory_order_release);",
+      "    if (bump_generation) {",
+      "        Core::SaveStateHooks::g_boot_generation.fetch_add(1, std::memory_order_acq_rel);",
+      "    }",
+      "}",
+      ""
+     ]
+    },
+    {
+     "line": 2264,
+     "remove": 0,
+     "insert": [
+      "    ResetSaveStateAutoLoad(true);"
      ]
     },
     {
